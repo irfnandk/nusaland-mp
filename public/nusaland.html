@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NUSALAND 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <style>
+        :root {
+            --bg: #f4f4f5; --surface: #ffffff; --surface-soft: #fafafa;
+            --ink: #18181b; --muted: #71717a; --border: #e4e4e7;
+            --accent: #881337; --accent-hover: #70102d; --accent-soft: #fff1f2;
+            --gold: #b45309; --radius: 12px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; user-select: none; }
+        body { background: var(--bg); color: var(--ink); height: 100vh; width: 100vw; overflow: hidden; display: flex; flex-direction: column; }
+
+        .topbar {
+            height: 54px; background: var(--surface); border-bottom: 1px solid var(--border);
+            padding: 0 20px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; z-index: 20;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-mark {
+            width: 28px; height: 28px; border-radius: 7px; background: var(--accent);
+            color: #fff; font-weight: 800; font-size: 11px; display: grid; place-items: center;
+        }
+        .brand h1 { font-size: 14px; font-weight: 800; line-height: 1.1; }
+        .brand span { font-size: 11px; color: var(--muted); font-weight: 500; }
+        .top-pills { display: flex; gap: 8px; align-items: center; }
+        .pill {
+            font-size: 11.5px; font-weight: 700; color: var(--ink);
+            background: var(--bg); border: 1px solid var(--border); padding: 5px 11px; border-radius: 99px;
+        }
+        .pill.mode { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+        .workspace { flex: 1; display: grid; grid-template-columns: 1fr 315px; gap: 14px; padding: 14px; min-height: 0; }
+        @media (max-width: 960px) {
+            body { height: auto; overflow-y: auto; }
+            .workspace { grid-template-columns: 1fr; }
+            .stage { min-height: 380px; }
+        }
+
+        .stage {
+            position: relative; border-radius: 14px; overflow: hidden;
+            border: 1px solid var(--border); background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
+        }
+        #threeCanvas { width: 100%; height: 100%; display: block; }
+        .stage-credit {
+            position: absolute; top: 10px; left: 12px; font-size: 10.5px; color: #475569;
+            background: rgba(255,255,255,0.82); padding: 4px 8px; border-radius: 6px;
+        }
+
+        .pause-banner {
+            position: absolute; inset: 0; background: rgba(24,24,27,0.72); backdrop-filter: blur(4px);
+            color: #fff; display: none; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; z-index: 15; padding: 20px;
+        }
+        .pause-banner.show { display: flex; }
+        .pause-tag {
+            font-size: 11px; font-weight: 700; text-transform: uppercase; background: var(--accent);
+            padding: 5px 12px; border-radius: 99px; margin-bottom: 10px;
+        }
+
+        .lock-banner {
+            position: fixed; inset: 0; background: rgba(127, 29, 29, 0.94); backdrop-filter: blur(6px);
+            color: #fff; display: none; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; z-index: 200; padding: 24px;
+        }
+        .lock-banner.show { display: flex; }
+
+        .sidebar { display: flex; flex-direction: column; gap: 11px; overflow-y: auto; min-height: 0; }
+        .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 13px; }
+        .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }
+        .panel-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+        .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+
+        .player-list { display: flex; flex-direction: column; gap: 6px; }
+        .player-card {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 10px; border-radius: 9px; background: var(--surface-soft); border: 1px solid var(--border);
+        }
+        .player-card.active { background: var(--accent-soft); border-color: var(--accent); }
+        .player-card.warned { border-color: #dc2626; background: #fef2f2; }
+        .p-left { display: flex; align-items: center; gap: 8px; }
+        .p-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 800; color: #fff; }
+        .p-name { font-size: 12.5px; font-weight: 700; }
+        .p-sub { font-size: 10.5px; color: var(--muted); }
+        .p-warn { font-size: 10px; font-weight: 700; color: #b91c1c; }
+        .p-pos { font-size: 11px; font-weight: 700; background: var(--surface); border: 1px solid var(--border); padding: 3px 7px; border-radius: 6px; }
+
+        .btn-mini {
+            margin-top: 4px; padding: 3px 7px; font-size: 10px; font-weight: 700;
+            border-radius: 5px; border: 1px solid var(--accent); background: var(--accent);
+            color: #fff; cursor: pointer;
+        }
+
+        .dice-wrap { display: flex; gap: 10px; align-items: center; }
+        .dice-cube {
+            width: 48px; height: 48px; border-radius: 10px; background: var(--bg);
+            border: 1px solid var(--border); font-size: 22px; font-weight: 800; display: grid; place-items: center; flex-shrink: 0;
+        }
+        .btn-roll {
+            flex: 1; height: 48px; border: none; border-radius: 10px; background: var(--accent);
+            color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
+        }
+        .btn-roll:hover:not(:disabled) { background: var(--accent-hover); }
+        .btn-roll:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .btn {
+            background: var(--bg); border: 1px solid var(--border); color: var(--ink);
+            padding: 7px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+        }
+        .btn.active-mode { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        .teacher-panel { display: none; border-color: var(--gold); background: #fffbeb; }
+        .teacher-panel.show { display: block; }
+        .teacher-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+        .alert-box {
+            margin-top: 8px; padding: 7px; border-radius: 8px; background: #fef2f2;
+            border: 1px solid #fecaca; max-height: 90px; overflow-y: auto; font-size: 10.5px; color: #991b1b;
+        }
+
+        .log-panel { flex: 1; display: flex; flex-direction: column; min-height: 100px; }
+        .log-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--muted); }
+        .log-entry { padding: 6px 8px; border-radius: 7px; background: var(--surface-soft); border-left: 2px solid var(--accent); }
+        .log-entry strong { color: var(--ink); }
+
+        .overlay {
+            position: fixed; inset: 0; background: rgba(24,24,27,0.52); backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+        }
+        .overlay.open { display: flex; }
+        .modal {
+            width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto;
+            background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+        }
+        .modal-wide { max-width: 620px; }
+        .modal h2 { font-size: 17px; font-weight: 800; margin-bottom: 4px; }
+        .modal p.sub { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+        input[type="text"], input[type="password"], textarea, select {
+            width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--surface-soft); color: var(--ink); font-size: 13px; margin-bottom: 10px; outline: none;
+        }
+        .full-btn {
+            width: 100%; height: 42px; border: none; border-radius: 9px;
+            background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; margin-bottom: 8px;
+        }
+        .full-btn.alt { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+        .opt-btn {
+            width: 100%; text-align: left; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--surface-soft); color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; margin-bottom: 7px;
+        }
+        .opt-btn.correct { background: #fef3c7; border-color: var(--gold); color: #78350f; }
+        .opt-btn.wrong { background: #ffe4e6; border-color: var(--accent); color: #881337; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    </style>
+</head>
+<body>
+
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark">NL</div>
+            <div>
+                <h1>NUSALAND 3D</h1>
+                <span>Multiplayer Kode Room</span>
+            </div>
+        </div>
+        <div class="top-pills">
+            <div class="pill mode" id="modePill">GILIRAN</div>
+            <div class="pill" id="roomPill">ROOM: —</div>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <section class="stage">
+            <div class="stage-credit">Model 3D: Kyyy_24 (Sketchfab, CC-BY-4.0)</div>
+            <canvas id="threeCanvas"></canvas>
+
+            <div class="pause-banner" id="pauseBanner">
+                <span class="pause-tag">Dijeda</span>
+                <h2 style="font-size:20px; font-weight:800;">Permainan Sedang Dijeda</h2>
+                <p style="color:#e4e4e7; font-size:13px; margin-top:4px;">Menunggu instruksi lanjut.</p>
+            </div>
+        </section>
+
+        <aside class="sidebar">
+            <!-- Panel Guru TERSEMBUNYI: Ctrl+Shift+G atau ?guru=1 -->
+            <div class="panel teacher-panel" id="teacherPanel">
+                <div class="panel-head">
+                    <span class="panel-title">Kontrol Guru</span>
+                    <span class="badge" id="pauseStatusBadge">Aktif</span>
+                </div>
+                <div class="teacher-grid">
+                    <button class="btn" id="modeTurnBtn" onclick="teacherSetMode('turn')">Mode Giliran</button>
+                    <button class="btn" id="modeRaceBtn" onclick="teacherSetMode('race')">Mode Balapan</button>
+                    <button class="btn" id="autoLockBtn" onclick="teacherToggleAutoLock()">Auto-Kunci (&gt;2x): On</button>
+                    <button class="btn" id="teacherPauseBtn" onclick="teacherTogglePause()">Pause</button>
+                    <button class="btn" onclick="teacherSkip()">Lewati</button>
+                    <button class="btn" onclick="teacherScore(50)">Skor +50</button>
+                    <button class="btn" onclick="teacherScore(-50)">Skor -50</button>
+                    <button class="btn" onclick="openEditor()">Edit Soal</button>
+                    <button class="btn" onclick="hideTeacherPanel()" style="grid-column: span 2;">Tutup Panel Guru</button>
+                </div>
+                <div class="alert-box" id="cheatAlertBox">
+                    <strong>Log Anti-Nyontek:</strong>
+                    <div id="cheatAlertList">Belum ada pelanggaran.</div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <span class="panel-title">Pemain</span>
+                    <span class="badge" id="turnBadge">—</span>
+                </div>
+                <div class="player-list" id="playerList"></div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <span class="panel-title">Dadu</span>
+                </div>
+                <div class="dice-wrap">
+                    <div class="dice-cube" id="diceCube">—</div>
+                    <button class="btn-roll" id="rollBtn" onclick="rollDice()" disabled>Lempar Dadu</button>
+                </div>
+            </div>
+
+            <div class="panel log-panel">
+                <div class="panel-head">
+                    <span class="panel-title">Aktivitas</span>
+                </div>
+                <div class="log-list" id="logList"></div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Layar Kunci Siswa -->
+    <div class="lock-banner" id="lockBanner">
+        <span class="pause-tag">Akun Terkunci</span>
+        <h2 style="font-size:22px; font-weight:800; margin-bottom:6px;">Akses Kamu Dikunci Sementara</h2>
+        <p style="font-size:13.5px; color:#fecaca; max-width:360px;">
+            Kamu terdeteksi keluar dari halaman permainan lebih dari 2 kali. Minta guru untuk membuka kembali akunmu.
+        </p>
+    </div>
+
+    <!-- Lobby Modal -->
+    <div class="overlay open" id="lobbyOverlay">
+        <div class="modal">
+            <h2>Masuk ke NUSALAND 3D</h2>
+            <p class="sub">Buat room baru atau masukkan kode room.</p>
+            <input type="text" id="playerNameInput" placeholder="Nama kamu" maxlength="16">
+            <button class="full-btn" onclick="createRoom()">Buat Room Baru</button>
+            <hr style="border:none; border-top:1px solid var(--border); margin:12px 0;">
+            <input type="text" id="roomCodeInput" placeholder="Kode Room (contoh: AB12C)" maxlength="6" style="text-transform:uppercase;">
+            <button class="full-btn alt" onclick="joinRoom()">Gabung Room</button>
+            <div id="lobbyError" style="color:var(--accent); font-size:12px; margin-top:4px;"></div>
+        </div>
+    </div>
+
+    <!-- PIN Guru Modal -->
+    <div class="overlay" id="pinOverlay">
+        <div class="modal">
+            <h2>Akses Kontrol</h2>
+            <p class="sub">Masukkan PIN untuk membuka panel guru.</p>
+            <input type="password" id="pinInput" placeholder="PIN">
+            <button class="full-btn" onclick="verifyTeacherPin()">Masuk</button>
+            <button class="full-btn alt" onclick="document.getElementById('pinOverlay').classList.remove('open')">Batal</button>
+        </div>
+    </div>
+
+    <!-- Quiz Modal -->
+    <div class="overlay" id="quizOverlay">
+        <div class="modal">
+            <span class="badge" id="quizTag">Tantangan</span>
+            <h2 id="quizTitle" style="margin-top:8px;">Petak 1</h2>
+            <p class="sub" id="quizQuestion" style="color:var(--ink); font-size:14.5px; margin-top:8px;"></p>
+            <div id="quizOptions"></div>
+        </div>
+    </div>
+
+    <!-- Editor Soal Modal -->
+    <div class="overlay" id="editorOverlay">
+        <div class="modal modal-wide">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h2>Edit Materi & Soal</h2>
+                <button class="btn" onclick="document.getElementById('editorOverlay').classList.remove('open')">Tutup</button>
+            </div>
+            <select id="editTileSelect" onchange="loadTileToEditor()"></select>
+            <textarea id="editQuestion" rows="2" placeholder="Pertanyaan"></textarea>
+            <div class="grid-2">
+                <input type="text" id="editOpt0" placeholder="Opsi A">
+                <input type="text" id="editOpt1" placeholder="Opsi B">
+                <input type="text" id="editOpt2" placeholder="Opsi C">
+                <input type="text" id="editOpt3" placeholder="Opsi D">
+            </div>
+            <select id="editAns">
+                <option value="0">Kunci: Opsi A</option>
+                <option value="1">Kunci: Opsi B</option>
+                <option value="2">Kunci: Opsi C</option>
+                <option value="3">Kunci: Opsi D</option>
+            </select>
+            <button class="full-btn" onclick="saveEditorTile()">Simpan & Sinkronkan</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        const SESSION_TILES_KEY = 'nusaland_session_tiles';
+        const SESSION_NAME_KEY = 'nusaland_session_name';
+        const SESSION_ROOM_KEY = 'nusaland_session_room';
+        const PLAYER_COLORS = [0x881337, 0x1d4ed8, 0xb45309, 0x3f3f46, 0x6d28d9, 0xbe123c, 0x0f766e, 0x4338ca];
+        const PLAYER_HEX = ['#881337', '#1d4ed8', '#b45309', '#3f3f46', '#6d28d9', '#be123c', '#0f766e', '#4338ca'];
+        const BONUS_TILES = new Set([4, 10, 15]);
+
+        const DEFAULT_TILES = [
+            { id: 0, label: 'START' },
+            { id: 1, q: 'Tari tradisional dengan gerakan tepuk dada kompak secara duduk adalah?', options: ['Tari Saman', 'Tari Piring', 'Tari Tor-Tor', 'Tari Kecak'], ans: 0 },
+            { id: 2, q: 'Kain tenun tradisional suku Batak yang sarat doa disebut?', options: ['Ulos', 'Songket', 'Sasirangan', 'Lurik'], ans: 0 },
+            { id: 3, q: 'Rumah adat Minangkabau beratap runcing disebut?', options: ['Rumah Gadang', 'Joglo', 'Limas', 'Honai'], ans: 0 },
+            { id: 4, q: 'Kuliner ikan dan sagu berkuah cuko khas Palembang adalah?', options: ['Pempek', 'Papeda', 'Coto', 'Gudeg'], ans: 0 },
+            { id: 5, q: 'Alat musik bambu bernada yang digoyang adalah?', options: ['Angklung', 'Sasando', 'Kolintang', 'Tifa'], ans: 0 },
+            { id: 6, q: 'Candi Buddha terbesar di dunia di Magelang adalah?', options: ['Borobudur', 'Prambanan', 'Penataran', 'Muara Takus'], ans: 0 },
+            { id: 7, q: 'Kesenian bertopeng singa berhias bulu merak adalah?', options: ['Reog Ponorogo', 'Ludruk', 'Tari Remo', 'Lengger'], ans: 0 },
+            { id: 8, q: 'Tari dengan iringan vokal "cak" tanpa gamelan adalah?', options: ['Tari Kecak', 'Pendet', 'Legong', 'Barong'], ans: 0 },
+            { id: 9, q: 'Rumah panjang khas suku Dayak disebut?', options: ['Rumah Betang', 'Lamin', 'Tongkonan', 'Baileo'], ans: 0 },
+            { id: 10, q: 'Kain celup khas Banjar adalah?', options: ['Sasirangan', 'Tenun Ikat', 'Batik', 'Ulos'], ans: 0 },
+            { id: 11, q: 'Festival budaya tertua dari Kutai Kartanegara adalah?', options: ['Erau', 'Sekaten', 'Ngaben', 'Kasada'], ans: 0 },
+            { id: 12, q: 'Kapal layar tradisional pelaut Bugis-Makassar adalah?', options: ['Pinisi', 'Jukung', 'Lancaran', 'Kora-Kora'], ans: 0 },
+            { id: 13, q: 'Rumah adat Toraja beratap melengkung seperti perahu adalah?', options: ['Tongkonan', 'Gadang', 'Tambi', 'Bale Tani'], ans: 0 },
+            { id: 14, q: 'Alat musik pukul kayu khas Minahasa adalah?', options: ['Kolintang', 'Talempong', 'Kendang', 'Saluang'], ans: 0 },
+            { id: 15, q: 'Suku asli Pulau Lombok yang terkenal dengan tenunnya adalah?', options: ['Suku Sasak', 'Asmat', 'Baduy', 'Minahasa'], ans: 0 },
+            { id: 16, q: 'Alat musik petik berwadah daun lontar adalah?', options: ['Sasando', 'Sape', 'Kecapi', 'Gambus'], ans: 0 },
+            { id: 17, q: 'Gendang pukul tradisional khas Indonesia Timur adalah?', options: ['Tifa', 'Rebana', 'Bedug', 'Bonang'], ans: 0 },
+            { id: 18, q: 'Burung ikonik Papua berjuluk Bird of Paradise adalah?', options: ['Cenderawasih', 'Enggang', 'Jalak Bali', 'Anoa'], ans: 0 },
+            { id: 19, q: 'Rumah bundar beratap jerami suku Dani disebut?', options: ['Honai', 'Lamin', 'Joglo', 'Bolon'], ans: 0 },
+            { id: 20, q: 'Makanan pokok berbahan pati sagu khas Timur adalah?', options: ['Papeda', 'Tinutuan', 'Rujak Cingur', 'Rawon'], ans: 0 },
+            { id: 21, label: 'FINISH' }
+        ];
+
+        let TILES = (() => {
+            try { const raw = sessionStorage.getItem(SESSION_TILES_KEY); if (raw) return JSON.parse(raw); } catch (_) {}
+            return JSON.parse(JSON.stringify(DEFAULT_TILES));
+        })();
+
+        const savedName = sessionStorage.getItem(SESSION_NAME_KEY);
+        if (savedName) document.getElementById('playerNameInput').value = savedName;
+
+        function persistTilesSession() {
+            sessionStorage.setItem(SESSION_TILES_KEY, JSON.stringify(TILES));
+        }
+
+        // ---- Three.js Scene ----
+        const canvas = document.getElementById('threeCanvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 100);
+        camera.position.set(0, 6.2, 8.8);
+
+        const controls = new OrbitControls(camera, canvas);
+        controls.enableDamping = true;
+        controls.maxPolarAngle = Math.PI / 2.15;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 1.3));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+        dirLight.position.set(6, 12, 6);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const sea = new THREE.Mesh(
+            new THREE.PlaneGeometry(32, 20),
+            new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.15 })
+        );
+        sea.rotation.x = -Math.PI / 2;
+        sea.position.y = -0.15;
+        sea.receiveShadow = true;
+        scene.add(sea);
+
+        const TRACK_POINTS = [
+            new THREE.Vector3(-4.25, 0.33, -0.55),
+            new THREE.Vector3(-3.95, 0.33, -0.15),
+            new THREE.Vector3(-3.60, 0.33,  0.22),
+            new THREE.Vector3(-3.20, 0.33,  0.58),
+            new THREE.Vector3(-2.75, 0.33,  0.88),
+            new THREE.Vector3(-2.15, 0.33,  1.22),
+            new THREE.Vector3(-1.55, 0.33,  1.30),
+            new THREE.Vector3(-0.95, 0.33,  1.35),
+            new THREE.Vector3(-1.95, 0.33,  0.15),
+            new THREE.Vector3(-1.40, 0.33, -0.15),
+            new THREE.Vector3(-0.85, 0.33, -0.45),
+            new THREE.Vector3(-0.20, 0.33,  0.15),
+            new THREE.Vector3( 0.05, 0.33,  0.55),
+            new THREE.Vector3( 0.35, 0.33,  0.05),
+            new THREE.Vector3( 0.70, 0.33, -0.35),
+            new THREE.Vector3( 0.15, 0.33,  1.38),
+            new THREE.Vector3( 0.90, 0.33,  1.42),
+            new THREE.Vector3( 1.55, 0.33,  0.40),
+            new THREE.Vector3( 2.25, 0.33,  0.10),
+            new THREE.Vector3( 2.95, 0.33,  0.25),
+            new THREE.Vector3( 3.60, 0.33,  0.48),
+            new THREE.Vector3( 4.15, 0.33,  0.75)
+        ];
+
+        function createTileTopTexture(text, bgHex, accentHex = '#ffffff', isBonus = false) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = bgHex; ctx.fillRect(0, 0, 256, 256);
+            ctx.strokeStyle = accentHex; ctx.lineWidth = 10;
+            ctx.beginPath(); ctx.arc(128, 128, 104, 0, Math.PI * 2); ctx.stroke();
+            ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 6;
+            ctx.fillStyle = '#ffffff';
+            ctx.font = text.length > 2 ? '800 42px Plus Jakarta Sans, sans-serif' : '800 96px Plus Jakarta Sans, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(text, 128, isBonus ? 116 : 132);
+            if (isBonus) {
+                ctx.font = '700 28px Plus Jakarta Sans, sans-serif';
+                ctx.fillStyle = '#fde68a';
+                ctx.fillText('+1 LANGKAH', 128, 178);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        const tubePoints = TRACK_POINTS.map(p => new THREE.Vector3(p.x, p.y - 0.06, p.z));
+        const tube = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tubePoints), 96, 0.018, 8, false),
+            new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4, transparent: true, opacity: 0.85 })
+        );
+        scene.add(tube);
+
+        const TILE_PALETTE = [
+            { top: '#b45309', side: 0x78350f },
+            { top: '#9f1239', side: 0x4c0519 },
+            { top: '#334155', side: 0x0f172a },
+            { top: '#c2410c', side: 0x7c2d12 }
+        ];
+        const animatedBonusTiles = [];
+
+        TRACK_POINTS.forEach((pt, idx) => {
+            const isStart = idx === 0, isFinish = idx === 21, isBonus = BONUS_TILES.has(idx);
+            const group = new THREE.Group();
+            group.position.set(pt.x, pt.y - 0.035, pt.z);
+
+            if (isStart || isFinish) {
+                const bgHex = isStart ? '#18181b' : '#881337';
+                const sideHex = isStart ? 0x09090b : 0x4c0519;
+                const base = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.24, 0.28, 0.1, 32),
+                    [
+                        new THREE.MeshStandardMaterial({ color: sideHex, roughness: 0.45 }),
+                        new THREE.MeshStandardMaterial({ map: createTileTopTexture(isStart ? 'START' : 'FINISH', bgHex, '#fde68a'), roughness: 0.3 }),
+                        new THREE.MeshStandardMaterial({ color: sideHex, roughness: 0.45 })
+                    ]
+                );
+                base.castShadow = true; base.receiveShadow = true; group.add(base);
+                const ring = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.255, 0.018, 12, 32),
+                    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0x78350f, roughness: 0.25, metalness: 0.6 })
+                );
+                ring.rotation.x = Math.PI / 2; ring.position.y = 0.04; group.add(ring);
+            } else if (isBonus) {
+                const hex = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.185, 0.21, 0.09, 6),
+                    [
+                        new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.35, metalness: 0.2 }),
+                        new THREE.MeshStandardMaterial({ map: createTileTopTexture(String(idx), '#0284c7', '#fde68a', true), roughness: 0.25 }),
+                        new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.35 })
+                    ]
+                );
+                hex.castShadow = true; hex.receiveShadow = true; group.add(hex);
+                animatedBonusTiles.push(hex);
+            } else {
+                const pal = TILE_PALETTE[idx % TILE_PALETTE.length];
+                const disc = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.155, 0.175, 0.065, 24),
+                    [
+                        new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.5 }),
+                        new THREE.MeshStandardMaterial({ map: createTileTopTexture(String(idx), pal.top, '#ffffff'), roughness: 0.3 }),
+                        new THREE.MeshStandardMaterial({ color: pal.side, roughness: 0.5 })
+                    ]
+                );
+                disc.castShadow = true; disc.receiveShadow = true; group.add(disc);
+            }
+            scene.add(group);
+        });
+
+        new GLTFLoader().load('./indonesia.glb', (gltf) => {
+            const model = gltf.scene;
+            model.traverse(obj => { if (obj.isMesh) { obj.castShadow = true; obj.receiveShadow = true; } });
+            const box = new THREE.Box3().setFromObject(model);
+            const center = box.getCenter(new THREE.Vector3());
+            model.position.x -= center.x; model.position.z -= center.z; model.position.y -= box.min.y - 0.02;
+            scene.add(model);
+        }, undefined, (err) => console.error('Gagal memuat indonesia.glb:', err));
+
+        const playerMeshes = {};
+        function createCharacter(color) {
+            const group = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.35 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.45 });
+            const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.16, 6, 12), mat);
+            torso.position.y = 0.29; torso.castShadow = true; group.add(torso);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 16), skinMat);
+            head.position.y = 0.51; head.castShadow = true; group.add(head);
+            const armL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), mat);
+            armL.position.set(-0.13, 0.28, 0);
+            const armR = armL.clone(); armR.position.x = 0.13; group.add(armL, armR);
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.055), mat);
+            legL.position.set(-0.05, 0.09, 0);
+            const legR = legL.clone(); legR.position.x = 0.05; group.add(legL, legR);
+            group.userData = { armL, armR, legL, legR, currentTile: 0, walkQueue: [], hopProgress: 0, hopFrom: new THREE.Vector3(), hopTo: new THREE.Vector3(), walking: false, onFinishWalk: null };
+            return group;
+        }
+
+        function getTileWorldPos(tileIdx, playerIdx, totalPlayers) {
+            const base = TRACK_POINTS[tileIdx] || TRACK_POINTS[0];
+            const spread = (playerIdx - (totalPlayers - 1) / 2) * 0.11;
+            return new THREE.Vector3(base.x + spread, base.y + 0.02, base.z + (playerIdx % 2 === 0 ? -0.04 : 0.04));
+        }
+
+        function queueWalkTo(playerId, targetTile, playerIdx, totalPlayers, onComplete = null) {
+            const ch = playerMeshes[playerId];
+            if (!ch) return;
+            const ud = ch.userData;
+            const startTile = ud.walkQueue.length > 0 ? ud.walkQueue[ud.walkQueue.length - 1].tile : ud.currentTile;
+            if (targetTile > startTile) {
+                for (let t = startTile + 1; t <= targetTile; t++) ud.walkQueue.push({ tile: t, pos: getTileWorldPos(t, playerIdx, totalPlayers) });
+            } else if (targetTile < startTile) {
+                for (let t = startTile - 1; t >= targetTile; t--) ud.walkQueue.push({ tile: t, pos: getTileWorldPos(t, playerIdx, totalPlayers) });
+            }
+            if (onComplete) ud.onFinishWalk = onComplete;
+        }
+
+        function syncCharacterMeshes(players, instant = false) {
+            const activeIds = new Set(players.map(p => p.id));
+            Object.keys(playerMeshes).forEach(id => {
+                if (!activeIds.has(id)) { scene.remove(playerMeshes[id]); delete playerMeshes[id]; }
+            });
+            players.forEach((p, idx) => {
+                if (!playerMeshes[p.id]) {
+                    const ch = createCharacter(PLAYER_COLORS[p.colorIdx % PLAYER_COLORS.length]);
+                    const pos = getTileWorldPos(p.pos, idx, players.length);
+                    ch.position.copy(pos); ch.userData.currentTile = p.pos;
+                    playerMeshes[p.id] = ch; scene.add(ch);
+                } else if (instant) {
+                    const pos = getTileWorldPos(p.pos, idx, players.length);
+                    playerMeshes[p.id].position.copy(pos);
+                    playerMeshes[p.id].userData.currentTile = p.pos;
+                    playerMeshes[p.id].userData.walkQueue = [];
+                } else {
+                    const ud = playerMeshes[p.id].userData;
+                    const queuedLast = ud.walkQueue.length > 0 ? ud.walkQueue[ud.walkQueue.length - 1].tile : ud.currentTile;
+                    if (queuedLast !== p.pos) queueWalkTo(p.id, p.pos, idx, players.length);
+                }
+            });
+        }
+
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            renderer.setSize(rect.width, rect.height, false);
+            camera.aspect = rect.width / rect.height;
+            camera.updateProjectionMatrix();
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const now = clock.getElapsedTime();
+            animatedBonusTiles.forEach((hex, i) => { hex.position.y = Math.sin(now * 2.5 + i) * 0.025; });
+
+            Object.values(playerMeshes).forEach(ch => {
+                const ud = ch.userData;
+                if (!ud.walking && ud.walkQueue.length > 0) {
+                    const next = ud.walkQueue.shift();
+                    ud.hopFrom.copy(ch.position); ud.hopTo.copy(next.pos);
+                    ud.currentTile = next.tile; ud.hopProgress = 0; ud.walking = true;
+                }
+                if (ud.walking) {
+                    ud.hopProgress += dt * 2.6;
+                    const t = Math.min(ud.hopProgress, 1);
+                    ch.position.lerpVectors(ud.hopFrom, ud.hopTo, t);
+                    ch.position.y += Math.sin(t * Math.PI) * 0.24;
+                    ch.lookAt(ud.hopTo.x, ch.position.y, ud.hopTo.z);
+                    const swing = Math.sin(t * Math.PI * 2) * 0.65;
+                    ud.legL.rotation.x = swing; ud.legR.rotation.x = -swing;
+                    ud.armL.rotation.x = -swing; ud.armR.rotation.x = swing;
+                    if (t >= 1) {
+                        ud.walking = false; ch.position.copy(ud.hopTo);
+                        ud.legL.rotation.x = 0; ud.legR.rotation.x = 0; ud.armL.rotation.x = 0; ud.armR.rotation.x = 0;
+                        if (ud.walkQueue.length === 0 && typeof ud.onFinishWalk === 'function') {
+                            const cb = ud.onFinishWalk; ud.onFinishWalk = null; cb();
+                        }
+                    }
+                }
+            });
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // ---- Socket.io & Anti-Nyontek ----
+        const socket = io();
+        let roomCode = null;
+        let isTeacher = false;
+        let lastState = null;
+
+        socket.on('connect', () => {
+            const savedRoom = sessionStorage.getItem(SESSION_ROOM_KEY);
+            const name = sessionStorage.getItem(SESSION_NAME_KEY);
+            if (savedRoom && name && !roomCode) socket.emit('joinRoom', { code: savedRoom, name });
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!roomCode || isTeacher) return;
+            if (document.hidden) socket.emit('playerVisibility', { code: roomCode, away: true, reason: 'berpindah tab / keluar web' });
+            else socket.emit('playerVisibility', { code: roomCode, away: false });
+        });
+
+        window.addEventListener('blur', () => {
+            if (!roomCode || isTeacher) return;
+            socket.emit('playerVisibility', { code: roomCode, away: true, reason: 'membuka jendela/aplikasi lain' });
+        });
+
+        window.addEventListener('focus', () => {
+            if (!roomCode || isTeacher) return;
+            socket.emit('playerVisibility', { code: roomCode, away: false });
+        });
+
+        function addLog(html) {
+            const list = document.getElementById('logList');
+            const d = document.createElement('div');
+            d.className = 'log-entry'; d.innerHTML = html; list.prepend(d);
+        }
+
+        function renderAlerts(alerts) {
+            const box = document.getElementById('cheatAlertList');
+            if (!alerts || alerts.length === 0) { box.textContent = 'Belum ada pelanggaran.'; return; }
+            box.innerHTML = alerts.map(a => `<div style="margin-top:3px;">${a}</div>`).join('');
+        }
+
+        function renderUI(st, skipMeshSync = false) {
+            if (!st) return;
+            lastState = st;
+            document.getElementById('roomPill').textContent = `ROOM: ${st.code}`;
+            document.getElementById('modePill').textContent = st.mode === 'race' ? 'BALAPAN' : 'GILIRAN';
+            document.getElementById('modeTurnBtn').classList.toggle('active-mode', st.mode === 'turn');
+            document.getElementById('modeRaceBtn').classList.toggle('active-mode', st.mode === 'race');
+            document.getElementById('pauseBanner').classList.toggle('show', st.paused);
+            document.getElementById('pauseStatusBadge').textContent = st.paused ? 'Dijeda' : 'Aktif';
+            document.getElementById('teacherPauseBtn').textContent = st.paused ? 'Play' : 'Pause';
+
+            const autoLockBtn = document.getElementById('autoLockBtn');
+            if (autoLockBtn) {
+                autoLockBtn.textContent = st.autoLock ? 'Auto-Kunci (>2x): On' : 'Auto-Kunci (>2x): Off';
+                autoLockBtn.classList.toggle('active-mode', !!st.autoLock);
+            }
+
+            const me = st.players.find(p => p.id === socket.id);
+            const amILocked = !!(me && me.locked && !isTeacher);
+            document.getElementById('lockBanner').classList.toggle('show', amILocked);
+            if (amILocked) document.getElementById('quizOverlay').classList.remove('open');
+
+            const list = document.getElementById('playerList');
+            list.innerHTML = '';
+            st.players.forEach((p, idx) => {
+                const active = st.mode === 'turn' && idx === st.turnIdx;
+                const warnHtml = (p.warnings > 0 && isTeacher)
+                    ? `<div class="p-warn">Keluar web: ${p.warnings}x${p.locked ? ' • TERKUNCI' : p.away ? ' (di luar)' : ''}</div>`
+                    : '';
+                const lockBtnHtml = isTeacher
+                    ? (p.locked
+                        ? `<button class="btn-mini" onclick="teacherSetLock('${p.id}', false)">Buka Kunci</button>`
+                        : `<button class="btn-mini" style="background:#52525b;border-color:#52525b;" onclick="teacherSetLock('${p.id}', true)">Kunci</button>`)
+                    : '';
+                list.innerHTML += `<div class="player-card ${active ? 'active' : ''} ${p.locked && isTeacher ? 'warned' : ''}">
+                    <div class="p-left">
+                        <span class="p-dot" style="background:${PLAYER_HEX[p.colorIdx % PLAYER_HEX.length]}">${idx + 1}</span>
+                        <div><div class="p-name">${p.name}</div><div class="p-sub">Skor: ${p.score}</div>${warnHtml}${lockBtnHtml}</div>
+                    </div>
+                    <span class="p-pos">${p.pos === 0 ? 'START' : p.pos === 21 ? 'FINISH' : 'Petak ' + p.pos}</span>
+                </div>`;
+            });
+
+            const turnPlayer = st.players[st.turnIdx];
+            document.getElementById('turnBadge').textContent = st.mode === 'race' ? 'Bebas / Balapan' : (turnPlayer ? turnPlayer.name : '—');
+            const canRoll = !st.paused && !amILocked && (st.mode === 'race' || (turnPlayer && turnPlayer.id === socket.id));
+            document.getElementById('rollBtn').disabled = !canRoll;
+
+            renderAlerts(st.alerts);
+            if (!skipMeshSync) syncCharacterMeshes(st.players);
+        }
+
+        socket.on('roomJoined', ({ code, state }) => {
+            roomCode = code;
+            sessionStorage.setItem(SESSION_ROOM_KEY, code);
+            document.getElementById('lobbyOverlay').classList.remove('open');
+            if (state.tiles) { TILES = state.tiles; persistTilesSession(); }
+            renderUI(state, true);
+            syncCharacterMeshes(state.players, true);
+            addLog(`Masuk room <strong>${code}</strong>.`);
+        });
+
+        socket.on('stateUpdate', (state) => renderUI(state));
+        socket.on('tilesUpdated', (tiles) => { TILES = tiles; persistTilesSession(); addLog('Materi soal diperbarui.'); });
+        socket.on('cheatAlert', ({ message }) => {
+            if (isTeacher) addLog(`<span style="color:#b91c1c;"><strong>Peringatan:</strong> ${message}</span>`);
+        });
+        socket.on('errorMsg', (msg) => {
+            document.getElementById('lobbyError').textContent = msg;
+            if (msg.includes('tidak ditemukan')) {
+                sessionStorage.removeItem(SESSION_ROOM_KEY);
+                document.getElementById('lobbyOverlay').classList.add('open');
+            } else alert(msg);
+        });
+
+        socket.on('diceRolled', ({ playerId, playerName, roll, target, state }) => {
+            document.getElementById('diceCube').textContent = roll;
+            addLog(`<strong>${playerName}</strong> dapat <strong>${roll}</strong> → ${target === 21 ? 'FINISH' : 'Petak ' + target}.`);
+            renderUI(state, true);
+            const pIdx = state.players.findIndex(p => p.id === playerId);
+            queueWalkTo(playerId, target, pIdx >= 0 ? pIdx : 0, state.players.length, () => {
+                if (playerId === socket.id && target >= 1 && target <= 20) showQuiz(target);
+            });
+        });
+
+        socket.on('teacherUnlocked', () => {
+            isTeacher = true;
+            document.getElementById('pinOverlay').classList.remove('open');
+            document.getElementById('teacherPanel').classList.add('show');
+            if (lastState) renderUI(lastState, true);
+        });
+
+        function showQuiz(tileId) {
+            const tile = TILES[tileId];
+            if (!tile || !tile.q) { socket.emit('submitAnswer', { code: roomCode, tileId, correct: true, isBonus: false }); return; }
+            const isBonus = BONUS_TILES.has(tileId);
+            document.getElementById('quizTag').textContent = isBonus ? 'Petak Bonus (+1)' : 'Tantangan';
+            document.getElementById('quizTitle').textContent = `Petak ${tileId}`;
+            document.getElementById('quizQuestion').textContent = tile.q;
+            const wrap = document.getElementById('quizOptions'); wrap.innerHTML = '';
+            tile.options.forEach((opt, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'opt-btn'; btn.textContent = `${String.fromCharCode(65 + i)}. ${opt}`;
+                btn.onclick = () => {
+                    const correct = i === tile.ans;
+                    btn.classList.add(correct ? 'correct' : 'wrong');
+                    setTimeout(() => {
+                        document.getElementById('quizOverlay').classList.remove('open');
+                        socket.emit('submitAnswer', { code: roomCode, tileId, correct, isBonus });
+                    }, 550);
+                };
+                wrap.appendChild(btn);
+            });
+            document.getElementById('quizOverlay').classList.add('open');
+        }
+
+        window.createRoom = () => {
+            const name = document.getElementById('playerNameInput').value.trim();
+            sessionStorage.setItem(SESSION_NAME_KEY, name);
+            socket.emit('createRoom', { name });
+        };
+        window.joinRoom = () => {
+            const name = document.getElementById('playerNameInput').value.trim();
+            sessionStorage.setItem(SESSION_NAME_KEY, name);
+            socket.emit('joinRoom', { code: document.getElementById('roomCodeInput').value.trim(), name });
+        };
+        window.rollDice = () => socket.emit('rollDice', { code: roomCode });
+        window.teacherSetMode = (mode) => socket.emit('teacherSetMode', { code: roomCode, mode });
+        window.teacherToggleAutoLock = () => socket.emit('teacherToggleAutoLock', { code: roomCode });
+        window.teacherSetLock = (playerId, locked) => socket.emit('teacherSetLock', { code: roomCode, playerId, locked });
+        window.teacherTogglePause = () => socket.emit('teacherTogglePause', { code: roomCode });
+        window.teacherSkip = () => socket.emit('teacherSkipTurn', { code: roomCode });
+        window.teacherScore = (delta) => socket.emit('teacherAdjustScore', { code: roomCode, delta });
+        window.hideTeacherPanel = () => document.getElementById('teacherPanel').classList.remove('show');
+        window.verifyTeacherPin = () => socket.emit('teacherAuth', { code: roomCode, pin: document.getElementById('pinInput').value });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'g') {
+                e.preventDefault();
+                if (roomCode) document.getElementById('pinOverlay').classList.add('open');
+            }
+        });
+        if (new URLSearchParams(location.search).get('guru') === '1') {
+            setTimeout(() => { if (roomCode) document.getElementById('pinOverlay').classList.add('open'); }, 1500);
+        }
+
+        window.openEditor = () => {
+            const sel = document.getElementById('editTileSelect'); sel.innerHTML = '';
+            TILES.filter(t => t.id >= 1 && t.id <= 20).forEach(t => sel.innerHTML += `<option value="${t.id}">Soal Petak ${t.id}</option>`);
+            window.loadTileToEditor();
+            document.getElementById('editorOverlay').classList.add('open');
+        };
+        window.loadTileToEditor = () => {
+            const id = parseInt(document.getElementById('editTileSelect').value, 10);
+            const t = TILES.find(x => x.id === id); if (!t) return;
+            document.getElementById('editQuestion').value = t.q || '';
+            for (let i = 0; i < 4; i++) document.getElementById(`editOpt${i}`).value = t.options?.[i] || '';
+            document.getElementById('editAns').value = String(t.ans || 0);
+        };
+        window.saveEditorTile = () => {
+            const id = parseInt(document.getElementById('editTileSelect').value, 10);
+            const t = TILES.find(x => x.id === id); if (!t) return;
+            t.q = document.getElementById('editQuestion').value.trim();
+            t.options = [0,1,2,3].map(i => document.getElementById(`editOpt${i}`).value.trim() || `Opsi ${i+1}`);
+            t.ans = parseInt(document.getElementById('editAns').value, 10);
+            persistTilesSession();
+            socket.emit('syncCustomTiles', { code: roomCode, tiles: TILES });
+            alert(`Soal Petak ${id} tersimpan dan disinkronkan.`);
+        };
+    </script>
+</body>
+</html>
